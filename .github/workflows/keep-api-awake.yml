@@ -1,0 +1,43 @@
+name: keep the API awake
+
+# A free Render service goes to sleep after about 15 minutes without traffic, and the first request after that takes
+# a minute. This calls the server's health endpoint every few minutes so the demo stays quick. It also fails (and
+# GitHub emails the repository owner) when the server is down, which doubles as a cheap uptime check.
+#
+# Set the repository variable TRACE_API_URL (Settings, Secrets and variables, Actions, Variables) to the public address
+# once the custom domain works, for example https://api.trace-id.me. Until then it uses the onrender.com address.
+#
+# GitHub may delay scheduled runs by several minutes under load, and turns scheduled workflows off after 60 days
+# without any repository activity: run this workflow by hand once in a while, or any commit resets the clock.
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-api-awake
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call /health
+        env:
+          API_URL: ${{ vars.TRACE_API_URL }}
+        run: |
+          base="${API_URL:-https://trace-server-xbjm.onrender.com}"
+          url="${base%/}/health"
+          # A sleeping server needs up to a minute to wake, so allow that, then retry once or twice.
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -m 90 -w '%{http_code}' "$url" || true)
+            echo "attempt $attempt: $url -> HTTP ${code:-none}"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "::error::The API did not answer 200 at $url"
+          exit 1
