@@ -15,9 +15,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
+      # The build writes next-env.d.ts, which the type check needs (it declares the .svg imports), so it goes first.
       - run: npm run build
         env:
           TRACE_ENDPOINT: http://localhost:8080
           TRACE_PUBLIC_KEY: pk_test_placeholder
           TRACE_SECRET_KEY: sk_test_placeholder
+      - run: npm run typecheck
