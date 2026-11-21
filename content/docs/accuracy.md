@@ -40,6 +40,15 @@ On seed 2 the gains are after browser updates (major 49% to 86%, minor 84% to 93
 
 On the synthetic populations, `matchThreshold` was swept from 0.80 to 0.92. At 0.80 precision collapsed (59% and 35%) because GPU-derived components dominate the weights, so lookalike devices that differ only in screen, timezone or language cleared the bar. 0.90 gave the best F1 on both populations while keeping precision high, so it is the default. This was tuned on synthetic data only and must be revisited on real traffic in Phase 3 (shadow mode); tuned weights then go in a private override file, not in this repository.
 
+## Which components earn their weight
+
+```sh
+npm run accuracy -w trace-server -- --components                      # the larger synthetic population
+npm run accuracy -w trace-server -- --components --fixture mine.json  # your own labelled sessions
+```
+
+For each component the report prints coverage (share of sessions that report it), stability (share of a device's consecutive sessions where the value did not change), distinctness (distinct values per device) and the F1 drop when the component is removed from the whole engine. Near zero means it adds nothing on that data; negative means removing it helps, so its weight is too high or it is noisy. A fixture is a JSON file with the same shape as the ones in `test/fixtures/accuracy` (`sessions` with `device`, `profile`, `scenario`, `components`). The synthetic population only shows what its generator models, so decide on weights from real labelled data, and re-run `npm run accuracy` after any change.
+
 ## Limits
 
 Synthetic data reflects our assumptions about the world. Real traffic has correlations and noise we did not model (browser extensions, OS updates changing fonts, GPU driver updates changing canvas). Expect real-world accuracy to be lower than these numbers.

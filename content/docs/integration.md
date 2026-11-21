@@ -5,13 +5,26 @@
 | Where | Package | Use |
 | --- | --- | --- |
 | Browser, any framework | `@trace-id/sdk-js` (or the `<script>` file the server hosts at `/sdk/`) | `createClient(...).get()` |
-| React, Next.js (client components) | `@trace-id/sdk-react` | `<IdentifyProvider>`, `useVisitorData()` |
-| Vue 3, Nuxt | `@trace-id/sdk-vue` | `app.use(createIdentify(...))`, `useVisitorData()` |
-| Svelte, SvelteKit, Angular, Solid | `@trace-id/sdk-svelte` | `createVisitorData(...)`: a store with `subscribe`, usable with Angular's `async` pipe |
-| Node backend | `@trace-id/sdk-node` | `verifyEvent`, `verifyWebhook`, `unsealEventResult` |
-| Python backend | `trace-device` (PyPI) | `Client.get_event`, `verify_webhook`, `unseal_event_result` |
-| PHP backend | `trace/trace` (Composer) | `Client::getEvent`, `Client::verifyWebhook`, `Client::unsealEventResult` |
-| Java backend | `dev.trace:trace` (Maven) | `getEvent`, `verifyWebhook`, `unsealEventResult` |
+| React | `@trace-id/sdk-react` | `<IdentifyProvider>`, `useVisitorData()` |
+| Next.js (App Router) | `@trace-id/sdk-next` | `@trace-id/sdk-next/client` provider and hook; `@trace-id/sdk-next/server` `withTrace()` guard for route handlers |
+| Vue 3 | `@trace-id/sdk-vue` | `app.use(createIdentify(...))`, `useVisitorData()` |
+| Nuxt 3/4 | `@trace-id/sdk-nuxt` | module in `nuxt.config`, auto-imported `useVisitorData()` |
+| Remix, React Router | `@trace-id/sdk-react` | `<IdentifyProvider>`, `useVisitorData()`; verify in an `action` with `guardRequest` |
+| Astro | `@trace-id/sdk-js` | a page `<script>` with `createClient(...)`; verify in an endpoint with `guardRequest` |
+| Angular 17+ | `@trace-id/sdk-angular` | `provideTrace(...)`, `injectVisitorData()` (signals) |
+| Solid, SolidStart | `@trace-id/sdk-solid` | `<IdentifyProvider>`, `createVisitorData()` (signals) |
+| Svelte, SvelteKit | `@trace-id/sdk-svelte` | `createVisitorData(...)`: a store with `subscribe`; verify in `+server.ts` with `guardRequest` |
+| Android (Kotlin) | `sdks/kotlin` (`dev.trace.device`) | `createTraceClient(context, apiKey, endpoint)`, `trace.get()`; core tested against the TypeScript SDK's payloads, Android glue unverified |
+| iOS (Swift) | `sdks/swift` (`TraceDevice`) | `makeTraceClient(apiKey:endpoint:)`, `try await trace.get()`; core tested in CI on macOS against the TypeScript SDK's payloads, device glue unverified |
+| Flutter | `sdks/flutter` (`trace_device`) | `createTraceClient(...)`, `await trace.get()`; core tested against the TypeScript SDK's payloads, device glue unverified |
+| Node backend | `@trace-id/sdk-node` | `verifyEvent`, `verifyWebhook`, `unsealEventResult`; guards `traceGuard` (Express, Nest), `traceHook` (Fastify), `guardRequest` (Hono, Remix, Workers) |
+| Python backend | `trace-device` (PyPI) | `Client.get_event`, `verify_webhook`, `unseal_event_result`; guards for Django (`trace_device.django`), Flask (`trace_device.flask`) and FastAPI (`trace_device.fastapi`) |
+| PHP backend | `trace/trace` (Composer) | `Client::getEvent`, `Client::verifyWebhook`, `Client::unsealEventResult`; `Trace\Guard` and a Laravel middleware (`trace:reject_score=80`) |
+| WordPress, WooCommerce | `integrations/wordpress/trace-device` (plugin) | login, registration, comments and checkout checks; starts in shadow mode ([README](../integrations/wordpress/README.md)) |
+| Java backend | `io.github.trace-id:trace` (Maven) | `getEvent`, `verifyWebhook`, `unsealEventResult` |
+| Ruby backend | `trace-device` (RubyGems) | `Trace::Client#get_event`, `Trace.verify_webhook`, `Trace.unseal_event_result`, a Rack middleware for Rails |
+| .NET backend | `TraceDevice`, `TraceDevice.AspNetCore` (NuGet) | `TraceClient.GetEventAsync`, `TraceWebhooks.Verify`, `TraceSealed.Unseal`, `UseTraceGuard` middleware |
+| Go backend | `github.com/trace-id/trace/sdks/go` | `Client.GetEvent`, `VerifyWebhook`, `UnsealEventResult`, `Guard` middleware for `net/http` |
 | Any other backend | REST | `GET /v1/events/:eventId` with `Authorization: Bearer sk_...` ([API](api.md)) |
 | First-party proxy | `@trace-id/proxy-cloudflare`, or the nginx/Caddy snippets below | serve the API from your own domain |
 | AI assistants (Claude, Cursor) | `@trace-id/mcp` | MCP tools to look up and explain events and devices ([AI agents](../packages/mcp-server/README.md)) |
@@ -26,6 +39,40 @@ Every server SDK does the same three things and is tested against the same vecto
 4. Decide using `event.suspectScore`, `event.reasons`, `event.visitorId` and your own data.
 
 Never trust a `visitorId` or score that the browser sends you directly.
+
+### Guarding a route
+
+`@trace-id/sdk-node` ships guards that do steps 3 and 4 for you. Each reads the event id from the `x-trace-event-id` header or the JSON body, verifies it with your secret key (`TRACE_SECRET_KEY`, `TRACE_ENDPOINT`, or pass `secretKey` and `endpoint`) and exposes the verified event. You still decide with `reject`.
+
+```ts
+// Express or Nest (Express platform), after express.json()
+import { traceGuard } from '@trace-id/sdk-node/express';
+app.post('/signup', traceGuard({ reject: (e) => e.suspectScore >= 80 }), (req, res) => res.json({ visitor: req.trace?.visitorId }));
+
+// Fastify
+import { traceHook } from '@trace-id/sdk-node/fastify';
+app.post('/signup', { preHandler: traceHook() }, handler);
+
+// Next.js App Router
+import { withTrace } from '@trace-id/sdk-next/server';
+export const POST = withTrace(async (request, { event }) => Response.json({ visitor: event?.visitorId }));
+
+// Hono, Remix, SvelteKit, Workers
+import { guardRequest } from '@trace-id/sdk-node/web';
+const guard = await guardRequest(request);
+if (guard.response) return guard.response;
+```
+
+```python
+# Django, Flask, FastAPI
+from trace_device.flask import trace_guard
+
+@app.post('/signup')
+@trace_guard(reject=lambda e: e['suspectScore'] >= 80)
+def signup(): ...
+```
+
+The guard answers 400 for a missing or invalid event, 403 when `reject` returns true, 503 when Trace cannot be reached and 500 for a bad key or missing configuration. Set `failOpen: true` to let requests through (with `event` null) when Trace is unreachable; a bad key never fails open.
 
 ## Loading the browser SDK
 
@@ -88,6 +135,17 @@ handle_path /trace/* {
 ```
 
 Cloudflare: deploy `@trace-id/proxy-cloudflare` (`packages/proxy-cloudflare` in the repository) as a Worker on `www.example.com/trace/*` with `UPSTREAM` set to your server. It forwards the real client IP, strips client-sent JA4 headers, passes Cloudflare's JA4 fingerprint (with Bot Management; set `TLS_FINGERPRINT_HEADER=x-ja4` on the server) and rewrites the cookie path.
+
+Netlify, Vercel and Fastly: use `@trace-id/proxy-edge` (`packages/proxy-edge`). Each adapter removes visitor-sent forwarding headers and sets the client IP from the platform (`context.ip` on Netlify, `x-real-ip` on Vercel, `event.client` on Fastly). Set `TRUST_PROXY` on the server to the platform's egress ranges. It is unit tested but not yet deployed on those platforms, so check on the demo that the server sees the real client IP.
+
+```ts
+// Netlify: netlify/edge-functions/trace.ts
+import { netlifyProxy } from '@trace-id/proxy-edge/netlify';
+export default netlifyProxy({ upstream: 'https://id.example.com' });
+export const config = { path: '/trace/*' };
+```
+
+A plain rewrite also works where you do not need the real IP or JA4 (Vercel `vercel.json`: `{ "rewrites": [{ "source": "/trace/:path*", "destination": "https://id.example.com/:path*" }] }`, Netlify `_redirects`: `/trace/* https://id.example.com/:splat 200`). It cannot rewrite the cookie path, so set `VISITOR_COOKIE_PATH=/trace/v1/identify` on the server.
 
 Add the page origin (`https://www.example.com`) to the public key's allowed origins as usual.
 

@@ -104,6 +104,10 @@ Every trait except the font bitmap and clock offset is stored as a hash. Similar
 
 Turn it off with `CROSS_BROWSER_LINKING=false`. It is also off when `IP_STORAGE=none`, because it needs the network.
 
+### Content blockers and extensions
+
+`env.adBlock` is true when a hidden bait element with the class names filter lists target (`adsbox`, `ad-banner`...) was hidden or removed, and `env.extensionCount` is how many extensions left marks. Both are context, not suspicion: they do not add to the suspect score, because most blockers and extensions belong to real people. The check is a DOM read only. It makes no ad request, does not probe `chrome-extension://` resources (a probe would be a network request and could be used to list a person's extensions), and prompts for nothing. It sees what an extension injects after it runs, so a quiet extension, or a blocker that does not touch the bait, is missed.
+
 ## Anti-detect checks
 
 The SDK reads the user agent, platform, languages, CPU count, time zone, webdriver flag and WebGL renderer three times: in the page, in a short-lived Web Worker (WebGL on an `OffscreenCanvas`), and in a fresh same-origin iframe. Spoofing tools often patch only the page. Only the names of fields that differ are sent, never the values. A worker blocked by CSP (`worker-src` without `blob:`) is reported as `workerChecked: false` and simply not compared.
@@ -164,4 +168,5 @@ These feed matching, not the suspect score. Each is hashed in the browser.
 | `systemStyle` | 1 | CSS system colours (`Canvas`, `Highlight`, `AccentColor`...) and system fonts (`caption`, `menu`...) as the browser maps them from the OS theme. |
 | `codecs` | 1 | Which of 19 audio and video formats play (`canPlayType`, `MediaSource.isTypeSupported`): licensed codecs differ by OS, browser build and distribution. |
 | `webgl2` | 1.5 | WebGL 2 limits and extension list. |
+| `extensions` | 0.5 | Browser extensions and tools that left marks in the page: known DOM elements and attributes (password managers, Grammarly, Dark Reader and similar), wallet and developer-tool globals, and the ids in `chrome-extension://` URLs of elements extensions injected. Only a hash of the sorted set is sent; the server never learns which extensions. Absent when none were found. Low weight because people install and remove extensions, and they run after the page loads. |
 | `appInstall` | 4 | Native apps only: SHA-256 of the platform install id (identifierForVendor, ANDROID_ID) salted with the app id. Two installs with different values are never matched, so phones of one model stay apart. |
